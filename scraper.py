@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """
-Word of the Day Scraper
-=======================
-Collects Word of the Day entries from multiple dictionary websites
-and appends them to an Excel file.
-
-Easy to extend: just add a new scraper function and register it in SOURCES.
+Word of the Day + Idiom + Quote Scraper
+=======================================
+Collects Word of the Day, Idiom of the Day and Quote of the Day
+from multiple websites and saves them into one Excel file.
 """
 
 import os
@@ -20,10 +18,6 @@ from bs4 import BeautifulSoup
 import pandas as pd
 from tenacity import retry, stop_after_attempt, wait_exponential
 
-# ============================================================
-# CONFIGURATION
-# ============================================================
-
 OUTPUT_FILE = Path("data/word_of_the_day.xlsx")
 REQUEST_DELAY = 1.5
 
@@ -37,8 +31,16 @@ HEADERS = {
 }
 
 COLUMNS = [
-    "Date", "Word", "Pronunciation", "Part of Speech",
-    "Definition", "Example", "Source", "Scraped At",
+    "Date",
+    "Type",          # Word | Idiom | Quote
+    "Word",          # word / idiom / short quote preview
+    "Pronunciation",
+    "Part of Speech",
+    "Definition",    # meaning or full quote text
+    "Example",
+    "Author",        # mainly for quotes
+    "Source",
+    "Scraped At",
 ]
 
 
@@ -66,8 +68,7 @@ def today_str() -> str:
 def scrape_dictionary_com() -> Optional[Dict]:
     url = "https://www.dictionary.com/word-of-the-day"
     soup = fetch(url)
-    if not soup:
-        return None
+    if not soup: return None
     try:
         word_el = soup.select_one("h1 a, .word-and-pronunciation h1, [data-testid='word']") or soup.find("h1")
         word = clean_text(word_el.get_text() if word_el else "")
@@ -79,11 +80,11 @@ def scrape_dictionary_com() -> Optional[Dict]:
         definition = clean_text(def_el.get_text() if def_el else "")
         ex_el = soup.select_one(".example, .wotd-example, blockquote")
         example = clean_text(ex_el.get_text() if ex_el else "")
-        if not word:
-            return None
+        if not word: return None
         return {
-            "Date": today_str(), "Word": word.lower(), "Pronunciation": pronunciation,
-            "Part of Speech": pos, "Definition": definition, "Example": example,
+            "Date": today_str(), "Type": "Word", "Word": word.lower(),
+            "Pronunciation": pronunciation, "Part of Speech": pos,
+            "Definition": definition, "Example": example, "Author": "",
             "Source": "dictionary.com", "Scraped At": datetime.now().isoformat(timespec="seconds"),
         }
     except Exception as e:
@@ -94,8 +95,7 @@ def scrape_dictionary_com() -> Optional[Dict]:
 def scrape_merriam_webster() -> Optional[Dict]:
     url = "https://www.merriam-webster.com/word-of-the-day"
     soup = fetch(url)
-    if not soup:
-        return None
+    if not soup: return None
     try:
         word_el = soup.select_one("h1, .word-header h1")
         word = clean_text(word_el.get_text() if word_el else "")
@@ -107,11 +107,11 @@ def scrape_merriam_webster() -> Optional[Dict]:
         definition = clean_text(def_el.get_text() if def_el else "")
         ex_el = soup.select_one(".wod-definition-container .left-content-box p, .examples p")
         example = clean_text(ex_el.get_text() if ex_el else "")
-        if not word:
-            return None
+        if not word: return None
         return {
-            "Date": today_str(), "Word": word.lower(), "Pronunciation": pronunciation,
-            "Part of Speech": pos, "Definition": definition, "Example": example,
+            "Date": today_str(), "Type": "Word", "Word": word.lower(),
+            "Pronunciation": pronunciation, "Part of Speech": pos,
+            "Definition": definition, "Example": example, "Author": "",
             "Source": "merriam-webster.com", "Scraped At": datetime.now().isoformat(timespec="seconds"),
         }
     except Exception as e:
@@ -122,8 +122,7 @@ def scrape_merriam_webster() -> Optional[Dict]:
 def scrape_wordsmith() -> Optional[Dict]:
     url = "https://www.wordsmith.org/words/today.html"
     soup = fetch(url)
-    if not soup:
-        return None
+    if not soup: return None
     try:
         word_el = soup.find("h3") or soup.select_one("b")
         word = clean_text(word_el.get_text() if word_el else "")
@@ -139,11 +138,11 @@ def scrape_wordsmith() -> Optional[Dict]:
                 pos, definition = clean_text(parts[0]), clean_text(parts[1])
         usage_match = re.search(r"USAGE:\s*(.+?)(?:A THOUGHT|We need)", text, re.I | re.S)
         example = clean_text(usage_match.group(1) if usage_match else "")
-        if not word:
-            return None
+        if not word: return None
         return {
-            "Date": today_str(), "Word": word.lower(), "Pronunciation": pronunciation,
-            "Part of Speech": pos, "Definition": definition, "Example": example,
+            "Date": today_str(), "Type": "Word", "Word": word.lower(),
+            "Pronunciation": pronunciation, "Part of Speech": pos,
+            "Definition": definition, "Example": example, "Author": "",
             "Source": "wordsmith.org", "Scraped At": datetime.now().isoformat(timespec="seconds"),
         }
     except Exception as e:
@@ -154,8 +153,7 @@ def scrape_wordsmith() -> Optional[Dict]:
 def scrape_cambridge() -> Optional[Dict]:
     url = "https://dictionary.cambridge.org/"
     soup = fetch(url)
-    if not soup:
-        return None
+    if not soup: return None
     try:
         word_el = soup.select_one(".wotd-word a, .hw, .word-of-the-day a")
         word = clean_text(word_el.get_text() if word_el else "")
@@ -163,11 +161,11 @@ def scrape_cambridge() -> Optional[Dict]:
         pronunciation = clean_text(pron_el.get_text() if pron_el else "")
         def_el = soup.select_one(".def, .ddef_d")
         definition = clean_text(def_el.get_text() if def_el else "")
-        if not word:
-            return None
+        if not word: return None
         return {
-            "Date": today_str(), "Word": word.lower(), "Pronunciation": pronunciation,
-            "Part of Speech": "", "Definition": definition, "Example": "",
+            "Date": today_str(), "Type": "Word", "Word": word.lower(),
+            "Pronunciation": pronunciation, "Part of Speech": "",
+            "Definition": definition, "Example": "", "Author": "",
             "Source": "cambridge.org", "Scraped At": datetime.now().isoformat(timespec="seconds"),
         }
     except Exception as e:
@@ -178,8 +176,7 @@ def scrape_cambridge() -> Optional[Dict]:
 def scrape_collins() -> Optional[Dict]:
     url = "https://www.collinsdictionary.com/word-of-the-day"
     soup = fetch(url)
-    if not soup:
-        return None
+    if not soup: return None
     try:
         word_el = soup.select_one("h2 a, .wod-title a, h2")
         if not word_el:
@@ -192,8 +189,9 @@ def scrape_collins() -> Optional[Dict]:
         if not word or word.lower() in ("word of the day", "collins word of the day"):
             return None
         return {
-            "Date": today_str(), "Word": word.lower(), "Pronunciation": "",
-            "Part of Speech": "", "Definition": definition, "Example": "",
+            "Date": today_str(), "Type": "Word", "Word": word.lower(),
+            "Pronunciation": "", "Part of Speech": "",
+            "Definition": definition, "Example": "", "Author": "",
             "Source": "collinsdictionary.com", "Scraped At": datetime.now().isoformat(timespec="seconds"),
         }
     except Exception as e:
@@ -204,18 +202,17 @@ def scrape_collins() -> Optional[Dict]:
 def scrape_vocabulary_com() -> Optional[Dict]:
     url = "https://www.vocabulary.com/word-of-the-day/"
     soup = fetch(url)
-    if not soup:
-        return None
+    if not soup: return None
     try:
         word_el = soup.select_one("h1 a, .word-of-the-day h1 a, h1")
         word = clean_text(word_el.get_text() if word_el else "")
         def_el = soup.select_one(".wod-definition, .definition, p")
         definition = clean_text(def_el.get_text() if def_el else "")
-        if not word:
-            return None
+        if not word: return None
         return {
-            "Date": today_str(), "Word": word.lower(), "Pronunciation": "",
-            "Part of Speech": "", "Definition": definition[:500] if definition else "", "Example": "",
+            "Date": today_str(), "Type": "Word", "Word": word.lower(),
+            "Pronunciation": "", "Part of Speech": "",
+            "Definition": definition[:500] if definition else "", "Example": "", "Author": "",
             "Source": "vocabulary.com", "Scraped At": datetime.now().isoformat(timespec="seconds"),
         }
     except Exception as e:
@@ -226,8 +223,7 @@ def scrape_vocabulary_com() -> Optional[Dict]:
 def scrape_britannica() -> Optional[Dict]:
     url = "https://www.britannica.com/dictionary"
     soup = fetch(url)
-    if not soup:
-        return None
+    if not soup: return None
     try:
         text = soup.get_text(" ", strip=True)
         word = ""
@@ -246,11 +242,11 @@ def scrape_britannica() -> Optional[Dict]:
             m = re.search(r":\s*(.+?)(?:Learn More|Ask the Editor)", text)
             if m:
                 definition = clean_text(m.group(1))
-        if not word or len(word) < 2:
-            return None
+        if not word or len(word) < 2: return None
         return {
-            "Date": today_str(), "Word": word.lower(), "Pronunciation": "",
-            "Part of Speech": "", "Definition": definition, "Example": "",
+            "Date": today_str(), "Type": "Word", "Word": word.lower(),
+            "Pronunciation": "", "Part of Speech": "",
+            "Definition": definition, "Example": "", "Author": "",
             "Source": "britannica.com", "Scraped At": datetime.now().isoformat(timespec="seconds"),
         }
     except Exception as e:
@@ -261,17 +257,13 @@ def scrape_britannica() -> Optional[Dict]:
 def scrape_wordsmyth() -> Optional[Dict]:
     url = "https://blog.wordsmyth.net/category/word-of-the-day-ii/"
     soup = fetch(url)
-    if not soup:
-        return None
+    if not soup: return None
     try:
         articles = soup.select("article, .post, h2 a")
-        word = ""
-        definition = ""
-        pos = ""
+        word = definition = pos = ""
         for art in articles:
             title = clean_text(art.get_text() if hasattr(art, "get_text") else str(art))
-            if "quiz" in title.lower() or "weekly" in title.lower():
-                continue
+            if "quiz" in title.lower() or "weekly" in title.lower(): continue
             if title and len(title.split()) <= 3:
                 word = title.split()[0].lower()
                 parent = art.find_parent() if hasattr(art, "find_parent") else None
@@ -282,11 +274,11 @@ def scrape_wordsmyth() -> Optional[Dict]:
                         pos = m.group(1).lower()
                         definition = clean_text(m.group(2))
                 break
-        if not word:
-            return None
+        if not word: return None
         return {
-            "Date": today_str(), "Word": word, "Pronunciation": "",
-            "Part of Speech": pos, "Definition": definition, "Example": "",
+            "Date": today_str(), "Type": "Word", "Word": word,
+            "Pronunciation": "", "Part of Speech": pos,
+            "Definition": definition, "Example": "", "Author": "",
             "Source": "wordsmyth.net", "Scraped At": datetime.now().isoformat(timespec="seconds"),
         }
     except Exception as e:
@@ -294,15 +286,77 @@ def scrape_wordsmyth() -> Optional[Dict]:
         return None
 
 
+def scrape_idiom_freedictionary() -> Optional[Dict]:
+    """Idiom of the Day from The Free Dictionary"""
+    url = "https://idioms.thefreedictionary.com/"
+    soup = fetch(url)
+    if not soup: return None
+    try:
+        idiom = definition = ""
+        for a in soup.select("a"):
+            href = a.get("href", "")
+            if "idioms.thefreedictionary.com" in href and a.get_text(strip=True):
+                candidate = clean_text(a.get_text())
+                if candidate and len(candidate.split()) <= 8 and "Idiom" not in candidate:
+                    idiom = candidate
+                    parent_text = clean_text(a.parent.get_text() if a.parent else "")
+                    if "—" in parent_text or "-" in parent_text:
+                        parts = parent_text.replace("—", "-").split("-", 1)
+                        if len(parts) > 1:
+                            definition = clean_text(parts[1])
+                    break
+        if not idiom: return None
+        return {
+            "Date": today_str(), "Type": "Idiom", "Word": idiom,
+            "Pronunciation": "", "Part of Speech": "",
+            "Definition": definition, "Example": "", "Author": "",
+            "Source": "idioms.thefreedictionary.com",
+            "Scraped At": datetime.now().isoformat(timespec="seconds"),
+        }
+    except Exception as e:
+        print(f"  ✗ Parsing error (idiom): {e}")
+        return None
+
+
+def scrape_quote_brainyquote() -> Optional[Dict]:
+    """Quote of the Day from BrainyQuote"""
+    url = "https://www.brainyquote.com/quote_of_the_day"
+    soup = fetch(url)
+    if not soup: return None
+    try:
+        quote_el = soup.select_one(".bqQuoteLink a, .quote a, h2 a, .oncl_q")
+        author_el = soup.select_one(".bq-author a, .author a, .oncl_a")
+        quote = clean_text(quote_el.get_text() if quote_el else "")
+        author = clean_text(author_el.get_text() if author_el else "")
+        if not quote:
+            text = soup.get_text(" ", strip=True)
+            m = re.search(r"Quote of the Day\s+(.+?)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z\.]+)+)", text)
+            if m:
+                quote = clean_text(m.group(1))
+                author = clean_text(m.group(2))
+        if not quote: return None
+        return {
+            "Date": today_str(), "Type": "Quote",
+            "Word": quote[:80] + ("..." if len(quote) > 80 else ""),
+            "Pronunciation": "", "Part of Speech": "",
+            "Definition": quote, "Example": "", "Author": author,
+            "Source": "brainyquote.com",
+            "Scraped At": datetime.now().isoformat(timespec="seconds"),
+        }
+    except Exception as e:
+        print(f"  ✗ Parsing error (brainyquote): {e}")
+        return None
+
+
 def scrape_stub(source_name: str, url: str):
     def _scraper() -> Optional[Dict]:
-        print(f"  • {source_name}: no reliable daily WOTD found – skipped")
+        print(f"  • {source_name}: no reliable daily content – skipped")
         return None
     return _scraper
 
 
 SOURCES: Dict[str, Callable[[], Optional[Dict]]] = {
-    # Fully implemented
+    # Words
     "dictionary.com": scrape_dictionary_com,
     "merriam-webster.com": scrape_merriam_webster,
     "wordsmith.org": scrape_wordsmith,
@@ -312,7 +366,13 @@ SOURCES: Dict[str, Callable[[], Optional[Dict]]] = {
     "britannica.com": scrape_britannica,
     "wordsmyth.net": scrape_wordsmyth,
 
-    # No reliable daily Word of the Day page
+    # Idioms
+    "idioms.thefreedictionary.com": scrape_idiom_freedictionary,
+
+    # Quotes
+    "brainyquote.com": scrape_quote_brainyquote,
+
+    # Placeholders
     "oxfordlearnersdictionaries.com": scrape_stub("oxfordlearnersdictionaries.com", "https://www.oxfordlearnersdictionaries.com/"),
     "thesaurus.com": scrape_stub("thesaurus.com", "https://www.thesaurus.com/"),
     "ahdictionary.com": scrape_stub("ahdictionary.com", "https://www.ahdictionary.com/"),
@@ -341,8 +401,7 @@ def save_df(df: pd.DataFrame):
 
 
 def already_exists(df: pd.DataFrame, word: str, source: str, day: str) -> bool:
-    if df.empty:
-        return False
+    if df.empty: return False
     mask = (
         (df["Date"].astype(str) == day)
         & (df["Word"].str.lower() == word.lower())
@@ -352,7 +411,7 @@ def already_exists(df: pd.DataFrame, word: str, source: str, day: str) -> bool:
 
 
 def run():
-    print(f"=== Word of the Day Scraper ===")
+    print(f"=== Word + Idiom + Quote Scraper ===")
     print(f"Date: {today_str()}")
     print(f"Sources: {list(SOURCES.keys())}\n")
 
@@ -373,12 +432,12 @@ def run():
             continue
 
         new_rows.append(result)
-        print(f"  ✓ Got: {result['Word']} ({result['Part of Speech']})")
+        print(f"  ✓ Got [{result.get('Type','?')}]: {result['Word']}")
 
     if new_rows:
         df_new = pd.DataFrame(new_rows)
         df = pd.concat([df, df_new], ignore_index=True)
-        df = df.sort_values(["Date", "Source"], ascending=[False, True])
+        df = df.sort_values(["Date", "Type", "Source"], ascending=[False, True, True])
         save_df(df)
         print(f"\nAdded {len(new_rows)} new entries.")
     else:
